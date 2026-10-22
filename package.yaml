@@ -1,0 +1,11 @@
+name: salmon
+version: 0.1.0
+homepage: null
+synopsis: salmon selective alignment in process
+description: Index construction, index loading and read-pair mapping to transcripts with decoys; the types are in bio and counting in quant.
+category: bioinformatics
+license: MIT
+author: "Zebulun Arendsee"
+maintainer: "z@morloc.io"
+github: null
+bug-reports: null

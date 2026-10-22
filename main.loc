@@ -1,0 +1,110 @@
+--' salmon's selective alignment, in process
+--'
+--' Index construction, index loading, and the mapping of read pairs to
+--' transcripts with the genome as decoy sequence. Mapping produces
+--' `FragHits` (bio); counting, the fragment-length model and abundance
+--' estimation are in quant.
+--'
+--' Wraps the Rust crates of salmon 2.7.0 (salmon-index, salmon-map), the
+--' version nf-core/rnaseq 3.27.0 pins, with salmon's command-line defaults.
+--'
+--' Implementations: salmon-rust.
+module salmon
+  ( SalmonIndexOpts
+  , SalmonIndex
+  , MappingSummary
+  , defaultSalmonIndexOpts
+  , buildSalmonIndex
+  , loadSalmonIndex
+  , mapPairs
+  , mapReads
+  , mappingSummary
+  , mergeMappingSummary
+  )
+
+import root
+import bio
+
+--' Options of a salmon index build
+record SalmonIndexOpts where
+  --' k-mer length, odd and at most 31
+  --'
+  --' salmon's default is 31.
+  kmer :: Int
+  --' Worker threads; 0 uses every core
+  threads :: Int
+
+--' salmon's index build defaults, on every core
+defaultSalmonIndexOpts :: SalmonIndexOpts
+defaultSalmonIndexOpts = {kmer = 31, threads = 0}
+
+--' Build a salmon index; returns its directory
+buildSalmonIndex ::
+  SalmonIndexOpts ->
+  --' Transcript FASTA files
+  [Str] ->
+  --' FASTA file of decoy sequences; "" for none
+  Str ->
+  --' Directory of the index
+  Str ->
+  <IO> Str
+
+--' A loaded salmon index
+--'
+--' The index is loaded once per process and held for the life of the
+--' process. Exact duplicate transcripts are collapsed: only the first is
+--' indexed.
+record SalmonIndex where
+  --' Directory of the index
+  dir :: Str
+  --' Name of every reference, in the order hits number them
+  --'
+  --' Transcripts, then the decoys in [.0 decoys, .1 decoys), then
+  --' transcripts shorter than k. Hits never name a decoy.
+  refNames :: [Str]
+  --' Length of every reference, in the order of `refNames`
+  refLens :: [Int]
+  --' The references that are decoys, [start, end)
+  decoys :: (Int, Int)
+
+--' Load the salmon index in a directory
+loadSalmonIndex ::
+  --' Directory of the index
+  --' @check.path r
+  Str ->
+  <IO> SalmonIndex
+
+--' Map a batch of read pairs
+mapPairs :: SalmonIndex -> [ReadPair] -> [FragHits]
+
+--' Map a batch of single-end reads
+--'
+--' Hits have no fragment length and `mates` 0.
+mapReads :: SalmonIndex -> [FastqEntry] -> [FragHits]
+
+--' Mapped, decoy and unmapped fragments of a batch
+--'
+--' A monoid: `mappingSummary []` is its identity.
+record MappingSummary where
+  --' Fragments seen
+  fragments :: Int
+  --' Fragments mapped to transcripts
+  mapped :: Int
+  --' Unmapped fragments that matched a decoy
+  decoy :: Int
+  --' Mapped fragments placed by one mate only
+  orphan :: Int
+
+--' The mapping summary of a batch of fragments
+mappingSummary :: [FragHits] -> MappingSummary
+
+--' Add two mapping summaries
+mergeMappingSummary :: MappingSummary -> MappingSummary -> MappingSummary
+
+-- Summaries as monoids, for `<>` and `mempty`.
+
+instance Semigroup MappingSummary where
+  (<>) a b = mergeMappingSummary a b
+
+instance Monoid MappingSummary where
+  mempty = mappingSummary []

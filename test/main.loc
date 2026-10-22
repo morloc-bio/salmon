@@ -1,0 +1,67 @@
+--' The salmon test suite
+--'
+--' Indexes a small synthetic transcriptome with its genome as decoys, maps
+--' simulated reverse-stranded pairs, and checks the placements against
+--' where the reads came from.
+module salmon.test (test)
+
+import root
+import bio
+import salmon
+import unittest
+
+type Py => (Tuple7 a b c d e f g) = "tuple" a b c d e f g
+record Py => SalmonIndex = "dict"
+record Py => FragHits = "dict"
+record Py => TxHit = "dict"
+record Py => MappingSummary = "dict"
+
+source Py from "salmon-test.py"
+  ( "tmp_path" as tmpPath
+  , "make_reference" as makeReference
+  , "make_reads" as makeReads
+  , "score_mapping" as scoreMapping
+  , "score_single" as scoreSingle
+  )
+
+tmpPath :: Str -> <IO> Str
+makeReference :: Str -> Int -> <IO> Int
+makeReads :: Str -> Int -> Int -> Int -> <IO> ()
+scoreMapping :: Str -> [Str] -> [FragHits] -> <IO> (Int, Int, Int, Int, Int, Int, Int)
+scoreSingle :: Str -> [Str] -> [FragHits] -> <IO> (Int, Int, Int, Int, Int, Int, Int)
+
+atLeast :: Real -> Int -> Int -> Bool
+atLeast frac a b = toReal a >= frac * toReal b
+
+testMapping :: Results -> <IO> Results
+testMapping s0 = do
+  p <- tmpPath "ref"
+  ntx <- makeReference p 5
+  dir <- buildSalmonIndex defaultSalmonIndexOpts [p <> ".tx.fa"] (p <> ".genome.fa") (p <> ".idx")
+  idx <- loadSalmonIndex dir
+  makeReads p 4000 400 9
+  ingestFastqPairs 0 (p <> "_1.fq") (p <> "_2.fq") (p <> ".mlc")
+  pairs <- collectSource (loadSource (p <> ".mlc"))
+  let hits = mapPairs idx pairs
+  r <- scoreMapping p (.refNames idx) hits
+  let m = mappingSummary hits
+  let shits = mapReads idx (map (\x -> .0 x) pairs)
+  q <- scoreSingle p (.refNames idx) shits
+  ( testEqual "one result per single-end read" (length shits) 4400
+  . testTrue "98% of single-end transcript reads hit their source" (atLeast 0.98 (.0 q) (.1 q))
+  . testTrue "90% of single-end intergenic reads are decoy or unmapped" (atLeast 0.90 (.2 q) (.3 q))
+  . testTrue "99% of single-end source hits are antisense" (atLeast 0.99 (.5 q) (.4 q))
+  . testEqual "single-end hits have no fragment length" (.6 q) (.4 q)
+  . testEqual "the decoy block holds the 3 chromosomes" (.1 (.decoys idx) - .0 (.decoys idx)) 3
+  . testTrue "every transcript is a reference" (length (.refNames idx) >= ntx)
+  . testEqual "one result per pair" (length hits) 4400
+  . testTrue "99% of transcript pairs hit their source" (atLeast 0.99 (.0 r) (.1 r))
+  . testTrue "95% of intergenic pairs are decoy or unmapped" (atLeast 0.95 (.2 r) (.3 r))
+  . testTrue "98% of source hits are concordant with the true position and length" (atLeast 0.98 (.4 r) (.5 r))
+  . testTrue "99% of source hits put read 1 antisense" (atLeast 0.99 (.6 r) (.5 r))
+  . testEqual "the summary counts every fragment" (.fragments m) 4400
+  . testTrue "the summary counts decoys" (.decoy m > 300)
+  ) s0
+
+test :: <IO> Bool
+test = suiteE (groupE "Index and map" testMapping)
