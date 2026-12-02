@@ -190,3 +190,34 @@ def score_single(prefix, names, hits):
             anti += not h["fwd"]
             single += h["mates"] == 0 and h["fragLen"] == 0
     return (found, total, dfound, dtotal, onsrc, anti, single)
+
+
+def single_positions(prefix, names, hits):
+    """For first mates mapped alone: (hits on the source at the read's
+    leftmost transcript position, hits on the source). Read 1 is the reverse
+    complement of the fragment's last 75 bases, so it starts at p + L - 75."""
+    srcs = []
+    with open(prefix + "_1.fq") as f:
+        for i, line in enumerate(f):
+            if i % 4 == 0:
+                srcs.append(line[1:].strip())
+    seqs, name = {}, None
+    with open(prefix + ".tx.fa") as f:
+        for line in f:
+            line = line.strip()
+            if line.startswith(">"):
+                name = line[1:]
+                seqs[name] = []
+            else:
+                seqs[name].append(line)
+    seqs = {k: "".join(v) for k, v in seqs.items()}
+    right = onsrc = 0
+    for src, fh in zip(srcs, hits):
+        t, p, L = src.rsplit(":", 2)
+        if t == "decoy":
+            continue
+        for h in fh["hits"]:
+            if seqs.get(names[h["tx"]]) == seqs[t]:
+                onsrc += 1
+                right += h["pos"] == int(p) + int(L) - 75
+    return (right, onsrc)

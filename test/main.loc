@@ -6,15 +6,12 @@
 module salmon.test (test)
 
 import root
-import bio
-import salmon
+import bio/bio
+import bio/convert
+import bio/salmon
 import unittest
 
 type Py => (Tuple7 a b c d e f g) = "tuple" a b c d e f g
-record Py => SalmonIndex = "dict"
-record Py => FragHits = "dict"
-record Py => TxHit = "dict"
-record Py => MappingSummary = "dict"
 
 source Py from "salmon-test.py"
   ( "tmp_path" as tmpPath
@@ -22,6 +19,7 @@ source Py from "salmon-test.py"
   , "make_reads" as makeReads
   , "score_mapping" as scoreMapping
   , "score_single" as scoreSingle
+  , "single_positions" as singlePositions
   )
 
 tmpPath :: Str -> <IO> Str
@@ -29,6 +27,7 @@ makeReference :: Str -> Int -> <IO> Int
 makeReads :: Str -> Int -> Int -> Int -> <IO> ()
 scoreMapping :: Str -> [Str] -> [FragHits] -> <IO> (Int, Int, Int, Int, Int, Int, Int)
 scoreSingle :: Str -> [Str] -> [FragHits] -> <IO> (Int, Int, Int, Int, Int, Int, Int)
+singlePositions :: Str -> [Str] -> [FragHits] -> <IO> (Int, Int)
 
 atLeast :: Real -> Int -> Int -> Bool
 atLeast frac a b = toReal a >= frac * toReal b
@@ -47,11 +46,13 @@ testMapping s0 = do
   let m = mappingSummary hits
   let shits = mapReads idx (map (\x -> .0 x) pairs)
   q <- scoreSingle p (.refNames idx) shits
+  sp <- singlePositions p (.refNames idx) shits
   ( testEqual "one result per single-end read" (length shits) 4400
   . testTrue "98% of single-end transcript reads hit their source" (atLeast 0.98 (.0 q) (.1 q))
   . testTrue "90% of single-end intergenic reads are decoy or unmapped" (atLeast 0.90 (.2 q) (.3 q))
   . testTrue "99% of single-end source hits are antisense" (atLeast 0.99 (.5 q) (.4 q))
   . testEqual "single-end hits have no fragment length" (.6 q) (.4 q)
+  . testTrue "98% of antisense single-end hits are at the read's leftmost base" (atLeast 0.98 (.0 sp) (.1 sp))
   . testEqual "the decoy block holds the 3 chromosomes" (.1 (.decoys idx) - .0 (.decoys idx)) 3
   . testTrue "every transcript is a reference" (length (.refNames idx) >= ntx)
   . testEqual "one result per pair" (length hits) 4400

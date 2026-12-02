@@ -23,7 +23,7 @@ module salmon
   )
 
 import root
-import bio
+import bio/bio
 
 --' Options of a salmon index build
 record SalmonIndexOpts where
@@ -80,7 +80,7 @@ mapPairs :: SalmonIndex -> [ReadPair] -> [FragHits]
 --' Map a batch of single-end reads
 --'
 --' Hits have no fragment length and `mates` 0.
-mapReads :: SalmonIndex -> [FastqEntry] -> [FragHits]
+mapReads :: SalmonIndex -> [SeqRead] -> [FragHits]
 
 --' Mapped, decoy and unmapped fragments of a batch
 --'
@@ -108,3 +108,4 @@ instance Semigroup MappingSummary where
 
 instance Monoid MappingSummary where
   mempty = mappingSummary []
+  mconcat xs = fold (<>) mempty xs
